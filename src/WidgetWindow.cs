@@ -16,6 +16,8 @@ namespace UsageWidget
     class WidgetWindow : Window
     {
         readonly List<ServicePanel> panels = new List<ServicePanel>();
+        // 한 번이라도 쓴 패널. 화면에 올리지 않은 서비스도 로그인 상태를 물을 때 쓴다.
+        readonly Dictionary<string, ServicePanel> known = new Dictionary<string, ServicePanel>();
         readonly StackPanel list = new StackPanel();
         readonly Border card = new Border
         {
@@ -38,6 +40,8 @@ namespace UsageWidget
         static readonly TimeSpan UpdateInterval = TimeSpan.FromHours(6);
 
         readonly ContextMenu menu;
+        readonly object pendingTag = new object();
+        MenuItem transparency;
         readonly MenuItem update = new MenuItem();
         DateTime lastUpdateCheckUtc;
         bool updating;
@@ -91,9 +95,8 @@ namespace UsageWidget
             Loaded += delegate { Place(); AnnounceUpdate(); Tick(); };
             // 내용이 채워지며 높이가 바뀌므로, 아직 옮긴 적 없는 위젯은 화면 아래쪽에 다시 맞춘다.
             SizeChanged += delegate { if (IsLoaded && Settings.Current.Left == null) Place(); };
-            Closed += delegate { tray.Visible = false; tray.Dispose(); };
-
             DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            Closed += delegate { timer.Stop(); tray.Visible = false; tray.Dispose(); };
             timer.Tick += delegate { Tick(); };
             timer.Start();
         }
@@ -134,15 +137,21 @@ namespace UsageWidget
             foreach (ServicePanel panel in panels) panel.Tick();
             DateTime? oldest = panels.Select(p => p.UpdatedUtc).Where(t => t != null).Min();
             updated.Text = oldest == null ? "" : Ui.AgeText(oldest.Value);
-            ShowTaskbar();
+            ApplyPlacement();
             if (Updater.Enabled && DateTime.UtcNow - lastUpdateCheckUtc >= UpdateInterval) CheckForUpdate();
         }
 
-        /// <summary>설정에 맞춰 작업 표시줄 표시를 켜고 끈다. 탐색기가 다시 시작되면 창이 사라지므로 다시 만든다.</summary>
-        void ShowTaskbar()
+        /// <summary>설정에 맞춰 바탕화면과 작업 표시줄 표시를 켜고 끈다.</summary>
+        void ApplyPlacement()
         {
-            bool wanted = Settings.Current.ShowInTaskbar && panels.Count > 0 && TaskbarWindow.Available;
-            if (!wanted)
+            bool inTaskbar = Settings.Current.ShowInTaskbar && panels.Count > 0;
+            // 작업 표시줄에 보여줄 것이 없으면 설정과 관계없이 바탕화면에 남아 안내한다.
+            bool onDesktop = Settings.Current.ShowOnDesktop || !inTaskbar;
+            if (onDesktop && !IsVisible) Show();
+            if (!onDesktop && IsVisible) Hide();
+
+            // 탐색기가 다시 시작되면 창이 사라지므로 다시 만든다.
+            if (!inTaskbar || !TaskbarWindow.Available)
             {
                 if (taskbar != null) taskbar.Close();
                 return;
@@ -150,7 +159,7 @@ namespace UsageWidget
             if (taskbar == null)
             {
                 taskbar = new TaskbarWindow();
-                taskbar.MouseRightButtonUp += delegate { OpenMenu(null); };
+                taskbar.MouseRightButtonUp += delegate { OpenMenu(null, true); };
                 taskbar.Closed += delegate { taskbar = null; };
                 taskbar.Show();
             }
@@ -188,6 +197,19 @@ namespace UsageWidget
             if (before != null) tray.ShowBalloonTip(8000, "사용량 위젯", now + " 버전으로 업데이트했어요", Forms.ToolTipIcon.None);
         }
 
+        ServicePanel PanelFor(UsageSource source)
+        {
+            ServicePanel panel;
+            if (known.TryGetValue(source.Id, out panel)) return panel;
+            panel = new ServicePanel(source);
+            panel.ResetFound += delegate(string name, string text)
+            {
+                if (panels.Contains(panel)) tray.ShowBalloonTip(10000, name, text, Forms.ToolTipIcon.None);
+            };
+            known.Add(source.Id, panel);
+            return panel;
+        }
+
         /// <summary>선택된 서비스만 화면에 올린다.</summary>
         void ShowServices()
         {
@@ -196,15 +218,7 @@ namespace UsageWidget
             list.Children.Clear();
             foreach (UsageSource source in visible.Select(id => UsageSource.All.FirstOrDefault(s => s.Id == id)).Where(s => s != null))
             {
-                ServicePanel panel = panels.FirstOrDefault(p => p.Source == source);
-                if (panel == null)
-                {
-                    panel = new ServicePanel(source);
-                    panel.ResetFound += delegate(string name, string text)
-                    {
-                        tray.ShowBalloonTip(10000, name, text, Forms.ToolTipIcon.None);
-                    };
-                }
+                ServicePanel panel = PanelFor(source);
                 if (ordered.Count > 0)
                     list.Children.Add(new Border
                     {
@@ -235,6 +249,11 @@ namespace UsageWidget
             refresh.Click += delegate { foreach (ServicePanel panel in panels) panel.Refresh(); };
 
             MenuItem services = new MenuItem { Header = "표시할 LLM" };
+            // 목록을 펼칠 때 로그인 상태를 확인한다. 확인이 끝나는 대로 글자가 바뀐다.
+            services.SubmenuOpened += delegate
+            {
+                foreach (UsageSource source in UsageSource.All) PanelFor(source).CheckStatus();
+            };
             foreach (UsageSource source in UsageSource.All)
             {
                 string id = source.Id;
@@ -254,16 +273,26 @@ namespace UsageWidget
                     Tick();
                 };
                 services.Items.Add(item);
+                ServicePanel status = PanelFor(source);
+                Action show = delegate { item.InputGestureText = status.LoginStatus; };
+                status.StatusChanged += show;
+                show();
             }
 
             MenuItem keys = new MenuItem { Header = "API 키" };
+            MenuItem onDesktop = new MenuItem { Header = "바탕화면에 표시", IsCheckable = true };
             MenuItem inTaskbar = new MenuItem { Header = "작업 표시줄에 표시", IsCheckable = true };
-            inTaskbar.Click += delegate
+            foreach (MenuItem item in new[] { onDesktop, inTaskbar })
             {
-                Settings.Current.ShowInTaskbar = inTaskbar.IsChecked;
-                Settings.Current.Save();
-                ShowTaskbar();
-            };
+                ToolTipService.SetShowOnDisabled(item, true);
+                item.Click += delegate
+                {
+                    Settings.Current.ShowOnDesktop = onDesktop.IsChecked;
+                    Settings.Current.ShowInTaskbar = inTaskbar.IsChecked;
+                    Settings.Current.Save();
+                    ApplyPlacement();
+                };
+            }
             MenuItem startup = new MenuItem { Header = "윈도우 시작 시 실행", IsCheckable = true };
             startup.Click += delegate
             {
@@ -275,7 +304,14 @@ namespace UsageWidget
 
             menu.Opened += delegate
             {
+                onDesktop.IsChecked = Settings.Current.ShowOnDesktop;
                 inTaskbar.IsChecked = Settings.Current.ShowInTaskbar;
+                // 하나만 켜져 있으면 그것은 끌 수 없다.
+                onDesktop.IsEnabled = inTaskbar.IsChecked;
+                inTaskbar.IsEnabled = onDesktop.IsChecked;
+                onDesktop.ToolTip = onDesktop.IsEnabled ? null : OnePlaceNeeded;
+                inTaskbar.ToolTip = inTaskbar.IsEnabled ? null : OnePlaceNeeded;
+                ShowPendingActions(menu);
                 startup.IsChecked = Settings.RunAtStartup;
                 keys.Items.Clear();
                 foreach (ServicePanel panel in panels.Where(p => p.Source.UsesKey))
@@ -292,7 +328,9 @@ namespace UsageWidget
             menu.Items.Add(new Separator());
             menu.Items.Add(services);
             menu.Items.Add(keys);
-            menu.Items.Add(BuildTransparencyItem());
+            transparency = BuildTransparencyItem();
+            menu.Items.Add(transparency);
+            menu.Items.Add(onDesktop);
             menu.Items.Add(inTaskbar);
             menu.Items.Add(startup);
             menu.Items.Add(new Separator());
@@ -302,6 +340,28 @@ namespace UsageWidget
             menu.Items.Add(update);
             menu.Items.Add(exit);
             return menu;
+        }
+
+        const string OnePlaceNeeded = "바탕화면과 작업 표시줄 중 하나에는 표시해야 합니다";
+
+        /// <summary>바탕화면 위젯이 꺼져 있으면 거기 있던 로그인 같은 버튼을 메뉴 맨 위에 넣는다.</summary>
+        void ShowPendingActions(ContextMenu menu)
+        {
+            while (menu.Items.Count > 0 && ((FrameworkElement)menu.Items[0]).Tag == (object)pendingTag) menu.Items.RemoveAt(0);
+            if (IsVisible) return;
+
+            int index = 0;
+            foreach (ServicePanel panel in panels.Where(p => p.PendingAction != null))
+            {
+                ServicePanel target = panel;
+                StackPanel header = new StackPanel { Margin = new Thickness(0, 2, 0, 2) };
+                header.Children.Add(new TextBlock { Text = panel.Source.Name + " " + panel.PendingAction + "…" });
+                header.Children.Add(new TextBlock { Text = panel.PendingHint, FontSize = 11, Opacity = 0.7 });
+                MenuItem item = new MenuItem { Header = header, Tag = pendingTag };
+                item.Click += delegate { target.Act(); };
+                menu.Items.Insert(index++, item);
+            }
+            if (index > 0) menu.Items.Insert(index, new Separator { Tag = pendingTag });
         }
 
         MenuItem BuildTransparencyItem()
@@ -354,9 +414,12 @@ namespace UsageWidget
         }
 
         /// <summary>버튼 아래에, 버튼이 없으면 마우스 위치에 설정 메뉴를 연다.</summary>
-        void OpenMenu(UIElement button)
+        void OpenMenu(UIElement button, bool fromTaskbar = false)
         {
-            Activate(); // 창이 활성 상태여야 메뉴 밖을 눌렀을 때 메뉴가 닫힌다
+            // 투명도는 바탕화면 위젯에만 적용된다.
+            transparency.Visibility = IsVisible && !fromTaskbar ? Visibility.Visible : Visibility.Collapsed;
+            // 창이 활성 상태여야 메뉴 밖을 눌렀을 때 메뉴가 닫힌다.
+            (IsVisible || taskbar == null ? this : (Window)taskbar).Activate();
             menu.PlacementTarget = button;
             menu.Placement = button == null ? PlacementMode.MousePoint : PlacementMode.Bottom;
             menu.IsOpen = true;
@@ -383,7 +446,8 @@ namespace UsageWidget
         /// <summary>이미 실행 중인데 또 실행했을 때. 위젯은 다른 창 위로 나오지 않으므로 알림으로 알려 준다.</summary>
         public void AnnounceRunning()
         {
-            tray.ShowBalloonTip(5000, "사용량 위젯", "바탕화면에서 실행 중이에요. Win+D를 누르면 보여요.", Forms.ToolTipIcon.None);
+            tray.ShowBalloonTip(5000, "사용량 위젯", IsVisible ? "바탕화면에서 실행 중이에요. Win+D를 누르면 보여요."
+                : "작업 표시줄 시계 왼쪽에서 실행 중이에요.", Forms.ToolTipIcon.None);
         }
     }
 

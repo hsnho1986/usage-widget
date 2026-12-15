@@ -82,6 +82,10 @@ $urls = foreach ($s in $asm.GetType('UsageWidget.UsageSource').GetField('All').G
 }
 Assert-Equal 'keys go only to the vendor over https' 'https://api.kimi.ai https://api.kimi.com https://api.minimax.io https://api.z.ai' ((($urls | ForEach-Object { ([Uri]$_).GetLeftPart('Authority') }) | Sort-Object -Unique) -join ' ')
 
+'{"ShowOnDesktop":false,"ShowInTaskbar":false}' | Out-File "$env:USAGE_WIDGET_HOME\settings.json" -Encoding ascii
+$loaded = $asm.GetType('UsageWidget.Settings').GetMethod('Load', $any).Invoke($null, @())
+Assert-Equal 'one display place is always on' 'True' ([string]$loaded.ShowOnDesktop)
+
 Remove-Item -Recurse -Force $env:USAGE_WIDGET_HOME
 Remove-Item Env:USAGE_WIDGET_HOME
 if ($script:failed) { throw "$script:failed test(s) failed" }

@@ -75,6 +75,7 @@ namespace UsageWidget
             Interval = TimeSpan.FromMinutes(2);
             ActivityDir = Home(".claude", "projects");
             LoginArgs = "auth login --claudeai";
+            CreditsUrl = "https://claude.ai/settings/usage";
             HelpUrl = "https://code.claude.com/docs/en/setup";
         }
 

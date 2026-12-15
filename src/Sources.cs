@@ -12,6 +12,8 @@ namespace UsageWidget
         public string Name;
         /// <summary>로그인과 조회 요청을 받는 회사. 안내 문구에 쓴다.</summary>
         public string Company;
+        /// <summary>초기화권이 있지만 개수를 알려 주지 않는 서비스에서, 직접 확인할 수 있는 공식 페이지.</summary>
+        public string CreditsUrl;
         /// <summary>평소 조회 간격.</summary>
         public TimeSpan Interval = TimeSpan.FromMinutes(5);
         /// <summary>사용 중일 때의 최소 조회 간격. ActivityDir이 있을 때만 쓴다.</summary>

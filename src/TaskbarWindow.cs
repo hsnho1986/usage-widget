@@ -64,7 +64,7 @@ namespace UsageWidget
         public void Show(IList<ServicePanel> services)
         {
             // 같은 내용이면 그대로 둔다. 다시 그리면 열려 있던 설명이 닫힌다.
-            string next = string.Join("|", services.Select(s => Describe(s.Source.Name, s.Limits)));
+            string next = string.Join("|", services.Select(Describe));
             if (next == shown) return;
             shown = next;
 
@@ -93,7 +93,7 @@ namespace UsageWidget
                 Orientation = Orientation.Horizontal,
                 Height = 14,
                 Background = Brushes.Transparent,
-                ToolTip = Describe(service.Source.Name, limits)
+                ToolTip = Describe(service)
             };
             System.Windows.Automation.AutomationProperties.SetName(row, (string)row.ToolTip);
             row.Children.Add(mark);
@@ -119,9 +119,13 @@ namespace UsageWidget
             };
         }
 
-        static string Describe(string name, List<LimitWindow> limits)
+        static string Describe(ServicePanel service)
         {
-            if (limits.Count == 0) return name + "\n아직 한도를 받지 못했습니다";
+            string name = service.Source.Name;
+            List<LimitWindow> limits = service.Limits;
+            if (limits.Count == 0)
+                return name + "\n" + (service.PendingAction == null ? "아직 한도를 받지 못했습니다"
+                    : "오른쪽 클릭 후 '" + service.PendingAction + "'을 눌러 주세요");
             return name + "\n" + string.Join("\n", limits.Select(w =>
                 w.Label() + " " + w.RemainingPercent() + "% 남음 · " + Ui.ResetText(w.ResetsAtUtc)));
         }

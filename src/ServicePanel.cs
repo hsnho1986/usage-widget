@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 
 namespace UsageWidget
@@ -73,11 +74,14 @@ namespace UsageWidget
         public readonly UsageSource Source;
         /// <summary>깜짝 초기화를 발견했을 때. 인자는 서비스 이름과 안내 문구.</summary>
         public event Action<string, string> ResetFound;
+        /// <summary>조회를 시작하거나 끝냈을 때.</summary>
+        public event Action StatusChanged;
 
         readonly ServiceState state;
         readonly TextBlock plan = Ui.Text("", 11, Theme.App.Muted, FontWeights.Normal);
         readonly StackPanel rows = new StackPanel();
         readonly TextBlock credits = Ui.Text("", 11, Theme.App.Muted, FontWeights.Normal);
+        readonly TextBlock creditsLink = Ui.Text("", 11, Theme.App.Muted, FontWeights.Normal);
         readonly TextBlock noticeText = Ui.Text("", 11.5, Theme.App.Text, FontWeights.Normal);
         readonly Border notice;
         readonly TextBlock message = Ui.Text("", 11, Theme.App.Muted, FontWeights.Normal);
@@ -123,6 +127,12 @@ namespace UsageWidget
 
             credits.Margin = new Thickness(0, 7, 0, 0);
             Children.Add(credits);
+
+            Hyperlink link = new Hyperlink(new Run("초기화권은 " + Source.Company + " 사이트에서 확인")) { Foreground = Theme.App.Muted };
+            link.Click += delegate { Process.Start(Source.CreditsUrl); };
+            creditsLink.Inlines.Add(link);
+            creditsLink.Margin = credits.Margin;
+            Children.Add(creditsLink);
 
             message.TextWrapping = TextWrapping.Wrap;
             message.Margin = new Thickness(0, 6, 0, 0);
@@ -188,6 +198,7 @@ namespace UsageWidget
             busy = true;
             active = false;
             lastAttemptUtc = DateTime.UtcNow;
+            if (StatusChanged != null) StatusChanged();
             UsageResult result;
             try { result = await Task.Run(() => Source.Fetch()); }
             catch (Exception e) { result = UsageResult.Of(UsageStatus.Failed, e.Message); }
@@ -206,6 +217,8 @@ namespace UsageWidget
                 state.LastUtc = now;
                 if (found != null)
                 {
+                    // 개수를 모르면 사용자가 초기화권을 쓴 것과 구분할 수 없다.
+                    if (Source.CreditsUrl != null) found += " 초기화권을 직접 썼다면 그 때문이에요.";
                     state.Notice = found;
                     state.NoticeUtc = now;
                     if (ResetFound != null) ResetFound(Source.Name, found);
@@ -219,13 +232,59 @@ namespace UsageWidget
                 StateStore.Save();
             }
             Render();
+            if (StatusChanged != null) StatusChanged();
         }
 
         // ---- 로그인, 키 입력, 설치 안내 ----
 
-        async void Act()
+        /// <summary>LLM 목록에 붙이는 로그인 상태. API 키를 쓰는 서비스는 키가 맞으면 로그인된 것으로 본다.</summary>
+        public string LoginStatus
         {
-            if (latest == null) return;
+            get
+            {
+                if (latest == null) return busy ? "(Checking...)" : "";
+                switch (latest.Status)
+                {
+                    case UsageStatus.Ok: return "(Logged in)";
+                    case UsageStatus.LoginRequired:
+                    case UsageStatus.KeyRequired: return "(Logged out)";
+                    case UsageStatus.NotInstalled: return "(Not installed)";
+                    default: return HasData ? "(Logged in)" : "(Unknown)"; // 일시적인 실패는 로그아웃이 아니다
+                }
+            }
+        }
+
+        /// <summary>화면에 올리지 않은 서비스의 상태를 알고 싶을 때. 방금 확인했으면 다시 묻지 않는다.</summary>
+        public void CheckStatus()
+        {
+            if (DateTime.UtcNow - lastAttemptUtc >= Source.Interval) Refresh();
+        }
+
+        /// <summary>바탕화면 위젯을 껐을 때 버튼 대신 메뉴에 넣을 항목. 할 일이 없으면 null.</summary>
+        public string PendingAction
+        {
+            get
+            {
+                if (latest == null || !action.IsEnabled) return null;
+                return latest.Status == UsageStatus.LoginRequired ? "로그인"
+                    : latest.Status == UsageStatus.KeyRequired ? "API 키 입력"
+                    : latest.Status == UsageStatus.NotInstalled ? "설치 안내 열기" : null;
+            }
+        }
+
+        public string PendingHint
+        {
+            get
+            {
+                return latest.Status == UsageStatus.LoginRequired
+                    ? "🔒 " + Source.Company + " 공식 화면에서 로그인하며, 정보는 이 PC에만 저장됩니다"
+                    : latest.Status == UsageStatus.KeyRequired ? "🔒 키는 이 PC에만 암호화해서 저장합니다" : latest.Error;
+            }
+        }
+
+        public async void Act()
+        {
+            if (latest == null || !action.IsEnabled) return;
             if (latest.Status == UsageStatus.NotInstalled) Process.Start(Source.HelpUrl);
             else if (latest.Status == UsageStatus.KeyRequired) EditKey();
             else if (latest.Status == UsageStatus.LoginRequired)
@@ -265,6 +324,7 @@ namespace UsageWidget
 
             bool hasCredits = HasData && state.Last.ResetCredits != null;
             credits.Visibility = Shown(hasCredits);
+            creditsLink.Visibility = Shown(HasData && !hasCredits && Source.CreditsUrl != null);
             if (hasCredits)
             {
                 credits.Text = "보유한 초기화권 " + state.Last.ResetCredits + "개";

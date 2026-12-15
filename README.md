@@ -12,18 +12,21 @@ Claude, Codex 등 LLM의 사용 한도가 얼마나 남았는지 바탕화면에
 ## 사용법
 
 - 바탕화면에만 있고 다른 프로그램 위로 나오지 않는다. `Win+D`를 누르면 보인다.
-- 오른쪽 위 톱니바퀴: 새로고침, 표시할 LLM, 배경 투명도, 작업 표시줄에 표시, 윈도우 시작 시 실행, 업데이트 확인, 종료. 트레이 아이콘이나 작업 표시줄 표시를 오른쪽 클릭해도 같은 메뉴가 나온다.
+- 오른쪽 위 톱니바퀴: 새로고침, 표시할 LLM, 배경 투명도, 바탕화면에 표시, 작업 표시줄에 표시, 윈도우 시작 시 실행, 업데이트 확인, 종료. 트레이 아이콘이나 작업 표시줄 표시를 오른쪽 클릭해도 같은 메뉴가 나온다.
+- 바탕화면과 작업 표시줄 중 하나에는 항상 표시된다. 하나만 켜져 있으면 그것은 끌 수 없다.
+- `표시할 LLM` 목록 오른쪽에 로그인 상태(`Logged in`, `Logged out`, `Not installed`)가 나온다. API 키를 쓰는 서비스는 키가 맞으면 `Logged in`이다.
 - 더블클릭한 뒤 끌어서 옮긴다. 위치는 저장된다.
 - 작업 표시줄에는 알림 영역 바로 왼쪽에 서비스별 마크와 막대가 나온다. 위 막대가 5시간, 아래 막대가 주간 한도다. 선택한 순서대로 한 구역에 세 개까지 쌓이고, 넘치면 오른쪽에 새 구역이 생긴다. 마우스를 올리면 자세한 수치가 나온다.
 - 막대와 숫자는 **남은** 비율이다. 20% 이하는 주황, 10% 이하는 빨강으로 바뀐다.
 - 예정보다 먼저 사용량이 줄면 "깜짝 초기화되었어요!"와 시각을 하루 동안 보여준다. 업체가 알려 주는 정보가 아니라 직전 조회와 비교한 추정이다.
+- 초기화권 개수는 Codex만 나온다. Claude에도 초기화권이 있지만 Claude Code의 조회 기능이 개수를 알려 주지 않아, 공식 사용량 페이지로 가는 링크를 대신 보여준다.
 
 ## 지원하는 LLM
 
 | 서비스 | 한도 | 필요한 것 | 조회 방법 |
 |---|---|---|---|
 | Claude / Claude Code | 5시간, 주간 | 위젯에서 한 번 로그인 | Claude Code CLI `get_usage` |
-| ChatGPT / Codex | 5시간, 주간, 초기화권 | Codex 로그인 | `codex app-server` `account/rateLimits/read` |
+| ChatGPT / Codex | 5시간, 주간, 초기화권 개수 | Codex 로그인 | `codex app-server` `account/rateLimits/read` |
 | Gemini / Antigravity | 5시간, 주간 | Antigravity CLI 1.5.22 이상 | `agy usage --json` |
 | Grok / Grok Build | 주간 | Grok Build CLI | `grok usage --json` |
 | GitHub Copilot | 월간 | Copilot CLI | `account.getQuota` |

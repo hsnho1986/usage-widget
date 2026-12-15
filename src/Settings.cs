@@ -36,6 +36,8 @@ namespace UsageWidget
     {
         public double? Left { get; set; }
         public double? Top { get; set; }
+        /// <summary>바탕화면에 위젯을 보일지. 작업 표시줄과 둘 중 하나는 항상 켜져 있다.</summary>
+        public bool ShowOnDesktop { get; set; }
         /// <summary>작업 표시줄에 마크와 막대를 보일지.</summary>
         public bool ShowInTaskbar { get; set; }
         /// <summary>배경의 투명도(%). 글자와 막대는 항상 또렷하게 둔다.</summary>
@@ -52,6 +54,7 @@ namespace UsageWidget
 
         public Settings()
         {
+            ShowOnDesktop = true;
             ShowInTaskbar = true;
             Paths = new Dictionary<string, string>();
         }
@@ -68,6 +71,7 @@ namespace UsageWidget
             Settings s = JsonFile.Load<Settings>("settings.json");
             s.Paths = s.Paths ?? new Dictionary<string, string>();
             s.Visible = s.Visible ?? new List<string> { "claude", "codex" };
+            if (!s.ShowInTaskbar) s.ShowOnDesktop = true;
             s.Transparency = Math.Max(0, Math.Min(MaxTransparency, s.Transparency));
             return s;
         }
