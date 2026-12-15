@@ -46,7 +46,7 @@ jobs:
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
         run: |
-          if (-not $env:SIGNING_KEY) { throw 'SIGNING_KEY secret is missing. See README.' }
+          if (-not $env:SIGNING_KEY) { throw 'SIGNING_KEY secret is missing. See docs/DEVELOPMENT.md.' }
           .\sign.ps1
 
       - name: Publish
