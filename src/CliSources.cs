@@ -102,6 +102,9 @@ namespace UsageWidget
                 .ToList();
             foreach (string key in inherited) info.EnvironmentVariables.Remove(key);
             info.EnvironmentVariables["CLAUDE_CONFIG_DIR"] = config;
+            // 한도 조회에 필요 없는 진단 정보와 오류 보고를 보내지 않게 한다.
+            info.EnvironmentVariables["DISABLE_TELEMETRY"] = "1";
+            info.EnvironmentVariables["DISABLE_ERROR_REPORTING"] = "1";
             return info;
         }
 

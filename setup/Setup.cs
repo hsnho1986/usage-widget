@@ -226,7 +226,7 @@ namespace UsageWidgetSetup
 
         void AskUninstall()
         {
-            CheckBox data = MakeOption("설정, 로그인 정보, API 키도 삭제", false);
+            CheckBox data = MakeOption("설정, 로그인 정보, API 키도 삭제", true);
             options.Children.Add(data);
             text.Text = "이 PC에서 " + Installer.AppName + "을 제거합니다.";
             go.Content = "제거";
