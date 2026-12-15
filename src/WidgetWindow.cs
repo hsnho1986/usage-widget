@@ -264,16 +264,22 @@ namespace UsageWidget
                     StaysOpenOnClick = true,
                     IsChecked = Settings.Current.Visible.Contains(id)
                 };
+                ServicePanel status = PanelFor(source);
                 item.Click += delegate
                 {
-                    Settings.Current.Visible.Remove(id);
-                    if (item.IsChecked) Settings.Current.Visible.Add(id);
-                    Settings.Current.Save();
-                    ShowServices();
-                    Tick();
+                    // 설치나 로그인이 필요하면 바로 묻는다. 위젯은 다른 창 뒤에 있어 거기 생긴 버튼이 보이지 않을 수 있다.
+                    if (item.IsChecked && status.PendingAction != null)
+                    {
+                        menu.IsOpen = false;
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            item.IsChecked = status.AskToAct();
+                            if (item.IsChecked) SetVisible(id, true);
+                        }));
+                    }
+                    else SetVisible(id, item.IsChecked);
                 };
                 services.Items.Add(item);
-                ServicePanel status = PanelFor(source);
                 Action show = delegate { item.InputGestureText = status.LoginStatus; };
                 status.StatusChanged += show;
                 show();
@@ -340,6 +346,15 @@ namespace UsageWidget
             menu.Items.Add(update);
             menu.Items.Add(exit);
             return menu;
+        }
+
+        void SetVisible(string id, bool visible)
+        {
+            Settings.Current.Visible.Remove(id);
+            if (visible) Settings.Current.Visible.Add(id);
+            Settings.Current.Save();
+            ShowServices();
+            Tick();
         }
 
         const string OnePlaceNeeded = "바탕화면과 작업 표시줄 중 하나에는 표시해야 합니다";

@@ -171,51 +171,38 @@ namespace UsageWidget
         }
     }
 
-    /// <summary>API 키 입력 창.</summary>
-    class KeyDialog : Window
+    /// <summary>안내 문구와 실행·취소 버튼이 있는 창.</summary>
+    class PromptDialog : Window
     {
-        readonly PasswordBox box = new PasswordBox { Padding = new Thickness(4, 5, 4, 5) };
+        protected readonly StackPanel Body = new StackPanel { Margin = new Thickness(18) };
+        protected readonly DockPanel Buttons = new DockPanel { Margin = new Thickness(0, 14, 0, 0), LastChildFill = false };
 
-        KeyDialog(UsageSource source)
+        protected PromptDialog(string title, string text, string accept)
         {
-            Title = source.Name + " API 키";
+            Title = title;
             Icon = Ui.AppIcon(32);
             Width = 380;
             SizeToContent = SizeToContent.Height;
             ResizeMode = ResizeMode.NoResize;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             FontFamily = new FontFamily("Segoe UI, Malgun Gothic");
+            Topmost = true;
 
-            StackPanel panel = new StackPanel { Margin = new Thickness(18) };
-            panel.Children.Add(new TextBlock
-            {
-                Text = "🔒 키는 이 PC에만 암호화해서 저장합니다. 이 위젯에는 서버가 없어서 개발자에게도 전송되지 않습니다. " +
-                       source.Company + "에 남은 한도를 물을 때만 " + source.Company + " 서버로 직접 보냅니다.\n\n비워 두고 저장하면 지워집니다.",
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 0, 0, 12)
-            });
-            System.Windows.Automation.AutomationProperties.SetName(box, "API 키");
-            panel.Children.Add(box);
-
-            DockPanel buttons = new DockPanel { Margin = new Thickness(0, 14, 0, 0), LastChildFill = false };
-            Button help = MakeButton("키 발급 페이지", 0);
-            help.Click += delegate { System.Diagnostics.Process.Start(source.HelpUrl); };
-            Button save = MakeButton("저장", 8);
-            save.IsDefault = true;
-            save.Click += delegate { DialogResult = true; };
+            Body.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap });
+            Button ok = MakeButton(accept, 8);
+            ok.IsDefault = true;
+            ok.Click += delegate { DialogResult = true; };
             Button cancel = MakeButton("취소", 8);
             cancel.IsCancel = true;
-            DockPanel.SetDock(save, Dock.Right);
+            DockPanel.SetDock(ok, Dock.Right);
             DockPanel.SetDock(cancel, Dock.Right);
-            buttons.Children.Add(help);
-            buttons.Children.Add(save);
-            buttons.Children.Add(cancel);
-            panel.Children.Add(buttons);
-            Content = panel;
-            Loaded += delegate { box.Focus(); };
+            Buttons.Children.Add(ok);
+            Buttons.Children.Add(cancel);
+            Body.Children.Add(Buttons);
+            Content = Body;
         }
 
-        static Button MakeButton(string text, double left)
+        protected static Button MakeButton(string text, double left)
         {
             return new Button
             {
@@ -225,10 +212,37 @@ namespace UsageWidget
             };
         }
 
+        /// <summary>실행 버튼을 눌렀으면 true.</summary>
+        public static bool Ask(string title, string text, string accept)
+        {
+            PromptDialog dialog = new PromptDialog(title, text, accept);
+            dialog.Loaded += delegate { dialog.Activate(); };
+            return dialog.ShowDialog() == true;
+        }
+    }
+
+    /// <summary>API 키 입력 창.</summary>
+    class KeyDialog : PromptDialog
+    {
+        readonly PasswordBox box = new PasswordBox { Padding = new Thickness(4, 5, 4, 5), Margin = new Thickness(0, 12, 0, 0) };
+
+        KeyDialog(UsageSource source) : base(source.Name + " API 키",
+            "🔒 키는 이 PC에만 암호화해서 저장합니다. 이 위젯에는 서버가 없어서 개발자에게도 전송되지 않습니다. " +
+            source.Company + "에 남은 한도를 물을 때만 " + source.Company + " 서버로 직접 보냅니다.\n\n비워 두고 저장하면 지워집니다.",
+            "저장")
+        {
+            System.Windows.Automation.AutomationProperties.SetName(box, "API 키");
+            Body.Children.Insert(1, box);
+            Button help = MakeButton("키 발급 페이지", 0);
+            help.Click += delegate { System.Diagnostics.Process.Start(source.HelpUrl); };
+            Buttons.Children.Insert(0, help);
+            Loaded += delegate { Activate(); box.Focus(); };
+        }
+
         /// <summary>저장했으면 true.</summary>
         public static bool Ask(UsageSource source)
         {
-            KeyDialog dialog = new KeyDialog(source) { Topmost = true };
+            KeyDialog dialog = new KeyDialog(source);
             if (dialog.ShowDialog() != true) return false;
             KeyStore.Set(source.Id, dialog.box.Password);
             return true;

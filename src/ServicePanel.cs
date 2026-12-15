@@ -70,6 +70,7 @@ namespace UsageWidget
     {
         static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(30);
         static readonly TimeSpan NoticeLifetime = TimeSpan.FromHours(24);
+        static readonly TimeSpan InstallCheckInterval = TimeSpan.FromSeconds(15);
 
         public readonly UsageSource Source;
         /// <summary>깜짝 초기화를 발견했을 때. 인자는 서비스 이름과 안내 문구.</summary>
@@ -167,6 +168,8 @@ namespace UsageWidget
         bool Due(DateTime now)
         {
             TimeSpan since = now - lastAttemptUtc;
+            // 파일이 있는지만 보는 일이라, 설치를 마치면 곧 알아채도록 자주 확인한다.
+            if (NotInstalled) return since >= InstallCheckInterval;
             // 실패가 이어지면 간격을 두 배씩 늘려 서버와 도구를 계속 두드리지 않는다.
             double backoff = Source.Interval.TotalSeconds * Math.Pow(2, Math.Min(failures, 8));
             TimeSpan interval = failures == 0 ? Source.Interval
@@ -209,7 +212,7 @@ namespace UsageWidget
         void Accept(UsageResult result, DateTime now)
         {
             latest = result;
-            failures = result.Status == UsageStatus.Ok ? 0 : failures + 1;
+            failures = result.Status == UsageStatus.Ok || NotInstalled ? 0 : failures + 1;
             if (result.Status == UsageStatus.Ok)
             {
                 string found = ResetDetector.Detect(state.Last, state.LastUtc, result, now);
@@ -257,10 +260,12 @@ namespace UsageWidget
         /// <summary>화면에 올리지 않은 서비스의 상태를 알고 싶을 때. 방금 확인했으면 다시 묻지 않는다.</summary>
         public void CheckStatus()
         {
-            if (DateTime.UtcNow - lastAttemptUtc >= Source.Interval) Refresh();
+            if (NotInstalled || DateTime.UtcNow - lastAttemptUtc >= Source.Interval) Refresh();
         }
 
-        /// <summary>바탕화면 위젯을 껐을 때 버튼 대신 메뉴에 넣을 항목. 할 일이 없으면 null.</summary>
+        bool NotInstalled { get { return latest != null && latest.Status == UsageStatus.NotInstalled; } }
+
+        /// <summary>한도를 보기 전에 사용자가 해야 할 일. 할 일이 없으면 null.</summary>
         public string PendingAction
         {
             get
@@ -282,6 +287,19 @@ namespace UsageWidget
             }
         }
 
+        /// <summary>LLM 목록에서 골랐을 때. 할 일을 창으로 알리고, 사용자가 그만두면 false.</summary>
+        public bool AskToAct()
+        {
+            if (latest.Status == UsageStatus.KeyRequired) return EditKey();
+            string text = NotInstalled
+                ? Source.Name + " 한도를 보려면 " + Source.Company + "의 명령줄 도구(CLI)를 먼저 설치해야 합니다.\n\n"
+                    + "설치 안내 페이지를 열어 설치를 마치면, 위젯이 저절로 알아채고 위젯과 설정 메뉴에 로그인 버튼을 보여 줍니다."
+                : Source.Name + " 한도를 보려면 처음 한 번 로그인해야 합니다.\n\n" + PendingHint + ".";
+            if (!PromptDialog.Ask(Source.Name, text, PendingAction)) return false;
+            Act();
+            return true;
+        }
+
         public async void Act()
         {
             if (latest == null || !action.IsEnabled) return;
@@ -300,9 +318,11 @@ namespace UsageWidget
             }
         }
 
-        public void EditKey()
+        public bool EditKey()
         {
-            if (KeyDialog.Ask(Source)) Retry();
+            if (!KeyDialog.Ask(Source)) return false;
+            Retry();
+            return true;
         }
 
         void Retry()

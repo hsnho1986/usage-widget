@@ -127,11 +127,12 @@ namespace UsageWidget
             process.Dispose();
         }
 
-        /// <summary>PATH에서 찾는다. 위젯을 켠 뒤에 설치한 도구도 찾도록 저장된 사용자 PATH까지 본다.</summary>
+        /// <summary>PATH에서 찾는다. 위젯을 켠 뒤에 설치한 도구도 찾도록 저장된 PATH까지 본다.</summary>
         public static string FindOnPath(string name)
         {
             string paths = Environment.GetEnvironmentVariable("PATH") + ";"
-                         + Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.User);
+                         + Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.User) + ";"
+                         + Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Machine);
             foreach (string dir in paths.Split(';').Select(d => d.Trim().Trim('"')).Where(d => d.Length > 0).Distinct())
             {
                 foreach (string extension in new[] { ".exe", ".cmd" })
