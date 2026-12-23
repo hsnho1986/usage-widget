@@ -36,6 +36,9 @@ namespace UsageWidget
         readonly DispatcherTimer moveTimeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
         bool movable;
         TaskbarWindow taskbar;
+        DesktopLayer layer;
+        // 바탕화면 표시를 꺼 두었는데 작업 표시줄에서 더블클릭해 잠시 꺼내 보는 중
+        bool peeking;
         readonly TextBlock updated = Ui.Text("", 11, Theme.App.Muted, FontWeights.Normal);
         static readonly TimeSpan UpdateInterval = TimeSpan.FromHours(6);
 
@@ -91,7 +94,15 @@ namespace UsageWidget
 
             MouseLeftButtonDown += OnPress;
             moveTimeout.Tick += delegate { SetMovable(false); };
-            SourceInitialized += delegate { new DesktopLayer(this); };
+            SourceInitialized += delegate
+            {
+                layer = new DesktopLayer(this);
+                layer.FrontEnded += delegate
+                {
+                    peeking = false;
+                    ApplyPlacement();
+                };
+            };
             Loaded += delegate { Place(); AnnounceUpdate(); Tick(); };
             // 내용이 채워지며 높이가 바뀌므로, 아직 옮긴 적 없는 위젯은 화면 아래쪽에 다시 맞춘다.
             SizeChanged += delegate { if (IsLoaded && Settings.Current.Left == null) Place(); };
@@ -146,7 +157,7 @@ namespace UsageWidget
         {
             bool inTaskbar = Settings.Current.ShowInTaskbar && panels.Count > 0;
             // 작업 표시줄에 보여줄 것이 없으면 설정과 관계없이 바탕화면에 남아 안내한다.
-            bool onDesktop = Settings.Current.ShowOnDesktop || !inTaskbar;
+            bool onDesktop = Settings.Current.ShowOnDesktop || !inTaskbar || peeking;
             if (onDesktop && !IsVisible) Show();
             if (!onDesktop && IsVisible) Hide();
 
@@ -160,10 +171,25 @@ namespace UsageWidget
             {
                 taskbar = new TaskbarWindow();
                 taskbar.MouseRightButtonUp += delegate { OpenMenu(null, true); };
+                taskbar.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
+                {
+                    if (e.ClickCount == 2) BringToFront();
+                };
                 taskbar.Closed += delegate { taskbar = null; };
                 taskbar.Show();
             }
             taskbar.Show(panels);
+        }
+
+        /// <summary>작업 표시줄에서 더블클릭했을 때. 바탕화면 위젯을 다른 창에 가려질 때까지 맨 앞에 보여 준다.</summary>
+        void BringToFront()
+        {
+            if (!IsVisible)
+            {
+                peeking = true;
+                Show();
+            }
+            if (layer != null) layer.BringToFront();
         }
 
         // ---- 업데이트 ----

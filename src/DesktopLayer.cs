@@ -28,6 +28,8 @@ namespace UsageWidget
         [DllImport("user32.dll")]
         public static extern bool IsWindowVisible(IntPtr window);
         [DllImport("user32.dll")]
+        public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")]
         static extern IntPtr GetWindow(IntPtr window, int relation);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
@@ -64,6 +66,13 @@ namespace UsageWidget
             return IntPtr.Zero;
         }
 
+        public static bool Overlaps(IntPtr a, IntPtr b)
+        {
+            Rect x, y;
+            return GetWindowRect(a, out x) && GetWindowRect(b, out y)
+                && x.Left < y.Right && y.Left < x.Right && x.Top < y.Bottom && y.Top < x.Bottom;
+        }
+
         /// <summary>바로 위에 있는 창.</summary>
         public static IntPtr Previous(IntPtr window) { return GetWindow(window, 3); }
     }
@@ -71,6 +80,7 @@ namespace UsageWidget
     /// <summary>
     /// 창을 바탕화면 바로 위, 다른 모든 프로그램 아래에 붙여 둔다.
     /// '바탕 화면 보기'(Win+D)는 바탕화면을 다른 창 위로 끌어올리므로, 그동안은 끌어올려진 바탕화면 바로 위로 옮긴다.
+    /// BringToFront를 부르면 다른 창이 위를 덮을 때까지 잠시 맨 앞에 둔다.
     /// </summary>
     class DesktopLayer
     {
@@ -79,8 +89,10 @@ namespace UsageWidget
         readonly IntPtr window;
         // 바탕화면이 올라왔는지 재는 기준점. 보이지 않고 항상 맨 아래에 머문다.
         readonly HwndSource probe;
-        bool raised, moving;
+        bool raised, moving, front;
         DateTime settleUntilUtc;
+        /// <summary>맨 앞에 있다가 다른 창에 가려져 바탕화면 층으로 돌아갔을 때.</summary>
+        public event Action FrontEnded;
 
         public DesktopLayer(Window target)
         {
@@ -101,9 +113,33 @@ namespace UsageWidget
             target.Closed += delegate { timer.Stop(); probe.Dispose(); };
         }
 
+        /// <summary>일반 창들 가운데 맨 앞으로 올린다. 항상 위에 두지는 않는다.</summary>
+        public void BringToFront()
+        {
+            front = true;
+            settleUntilUtc = DateTime.MinValue;
+            Move(Native.TopMost);
+            Move(Native.NotTopMost);
+        }
+
+        /// <summary>사용자가 고른 창이 위젯 위로 올라와 겹치면, 가려진 것으로 보고 바탕화면 층으로 돌아간다.</summary>
+        bool Covered()
+        {
+            IntPtr active = Native.GetForegroundWindow();
+            return active != IntPtr.Zero && active != window && !Native.IsTopMost(active)
+                && Native.IsAbove(active, window) && Native.Overlaps(active, window);
+        }
+
         void Update()
         {
             bool shown = Native.DesktopAbove(probe.Handle) != IntPtr.Zero;
+            if (front)
+            {
+                if (!shown && !Covered()) return;
+                front = false;
+                if (!shown) Move(Native.Bottom);
+                if (FrontEnded != null) FrontEnded();
+            }
             // 탐색기가 화면을 바꾸는 중에 위젯을 다시 내려 버릴 수 있다. 그래서 바뀐 순간에 한 번만 옮기지 않고,
             // 올라가 있는 동안은 실제 순서를 매번 확인하고, 내려올 때는 화면이 자리 잡을 때까지 되풀이한다.
             if (raised && !shown) settleUntilUtc = DateTime.UtcNow.AddSeconds(2);
@@ -145,7 +181,7 @@ namespace UsageWidget
         /// <summary>클릭하거나 활성화해도 앞으로 나오지 않게 한다.</summary>
         IntPtr KeepAtBottom(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            if (message != WindowPosChanging || moving) return IntPtr.Zero;
+            if (message != WindowPosChanging || moving || front) return IntPtr.Zero;
             Native.WindowPos pos = (Native.WindowPos)Marshal.PtrToStructure(lParam, typeof(Native.WindowPos));
             if ((pos.Flags & Native.NoZOrder) != 0) return IntPtr.Zero;
             if (raised) pos.Flags |= Native.NoZOrder; // 바탕화면 바로 위 자리를 지킨다
